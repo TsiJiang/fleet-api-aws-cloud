@@ -3,12 +3,11 @@ package net.skillspire.fleet;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
-
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
-
 import com.fasterxml.jackson.databind.ObjectMapper;
-
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.s3.S3Client;
@@ -21,6 +20,8 @@ public class VehicleService {
     private final ObjectMapper objectMapper;
     private final String bucketName;
 
+    private static final Logger log = LoggerFactory.getLogger(FleetController.class);
+
     public VehicleService(
             VehicleRepository repository,
             ObjectMapper objectMapper,
@@ -32,11 +33,11 @@ public class VehicleService {
         this.s3Client = S3Client.builder()
                 .region(Region.of(region))
                 .build();
-        System.out.println("VehicleService created; Spring passed in the VehicleRepository and S3Client");
+        log.info("VehicleService created; Spring passed in the VehicleRepository and S3Client");
     }
 
     public VehicleSummary findById(String id) {
-        System.out.println("VehicleService.findById(" + id + ") asks the VehicleRepository");
+        log.info("VehicleService.findById(" + id + ") asks the VehicleRepository");
         VehicleEntity row = repository.findById(id).orElse(null);
         if (row == null) {
             return null;
@@ -70,9 +71,10 @@ public class VehicleService {
                     .build();
 
             s3Client.putObject(request, RequestBody.fromString(json));
-            System.out.println("Uploaded fleet summary to s3://" + bucketName + "/" + key);
+            log.info("Uploaded fleet summary to s3://" + bucketName + "/" + key);
             return key;
         } catch (Exception e) {
+            log.error("Failed to upload fleet summary to S3", e);
             throw new RuntimeException("Failed to upload fleet summary to S3", e);
         }
     }
