@@ -1,107 +1,64 @@
-# JCC Week 14 Monday: run the Fleet API on EC2 (student project)
+# Fleet Management API — AWS Cloud Deployment & Observability (`fleet-api-aws-cloud`)
 
-This is the finished Week 13 Fleet API (Spring Boot 3.5.7, Java 21, Maven, H2). Use it if your
-own Week 13 project or JAR does not work. If yours works, keep using it: the code is the same.
-There is no Java code to write today. The `TODO ... done` comments are from Week 13.
+A cloud-native extension of the Spring Boot Fleet Management API, deployed on AWS EC2 (`us-east-2`) and instrumented for production storage, logging, monitoring, distributed tracing, and performance optimization.
 
-The lesson **Week 14 Mon: Cloud Basics and the Fleet API on EC2** has the explanations. This file
-is the checklist in the order you use it. Replace `<public-ip>` with your instance's Public IPv4
-address, including the angle brackets.
+---
 
-## 1. Build the JAR (Windows laptop)
+## Project Evolution: Initial Starter vs. Cloud-Native Implementation
 
-1. IntelliJ: File > Open, choose this folder (the one with `pom.xml`). Project SDK JDK 21
-   (File > Project Structure); Maven Runner JRE set to Project JDK.
-2. Maven tool window > Lifecycle: click `clean`, Ctrl+click `verify`, Run. Expect
-   `Tests run: 3, Failures: 0, Errors: 0, Skipped: 0` and `BUILD SUCCESS`.
-3. `target/fleet-api-0.0.1-SNAPSHOT.jar` now exists (about 50 MB).
+### What the Initial Application Did (Week 14 Starter)
+* **Local REST API:** Provided basic CRUD and summary endpoints (`/vehicles`, `/vehicles/{id}`, `/fleet/summary`) running locally on port `8080`.
+* **In-Memory Persistence:** Seeded four sample vehicles (`Car`, `Truck`, `ElectricCar`, `ElectricScooter`) into an ephemeral H2 database on startup.
+* **Basic Console Output:** Relied on standard `System.out.println` statements for local debugging with no persistent storage, log aggregation, or telemetry.
 
-## 2. Check the SSH client (Windows laptop, PowerShell)
+### What Was Added for AWS Cloud Operations
+* **Cloud Infrastructure & IAM Security:** Provisioned an AWS EC2 instance in `us-east-2` (Ohio) secured via tightly scoped Security Group rules and an attached IAM Role (`fleet-ec2-app-role`), eliminating hardcoded AWS credentials.
+* **Amazon S3 Integration:** Added AWS SDK v2 (`s3`) and a `POST /fleet/summary/export` endpoint that serializes live fleet summary metrics into JSON and writes timestamped report objects directly to S3 (`jcc-fleet-reports-xavier-2026`).
+* **Centralized Logging & Monitoring (CloudWatch):** Replaced console prints with structured logging collected by the CloudWatch Agent, paired with CloudWatch Logs Insights queries and threshold alarms.
+* **Distributed Tracing (AWS X-Ray):** Instrumented request flows across controller, service, and external AWS SDK calls to visualize service maps and trace latency.
+* **Performance Optimization & RCA:** Profiled and resolved an intentional application bottleneck with measurable before-and-after latency metrics, alongside a CloudWatch-driven root cause analysis walkthrough.
 
-```powershell
-ssh -V
+---
+
+## Tech Stack & AWS Services
+* **Backend:** Java 21, Spring Boot 3.5.7, Spring Web, Spring Data JPA, H2 Database, Jackson
+* **Cloud Compute & Storage:** AWS EC2 (`us-east-2`), Amazon S3, AWS IAM
+* **Observability & Operations:** Amazon CloudWatch (Logs, Logs Insights, Alarms), AWS X-Ray
+
+---
+
+## API Endpoints
+
+| Method | Endpoint | Description |
+| :--- | :--- | :--- |
+| `GET` | `/vehicles` | Retrieve all vehicles (supports optional `?brand=` query filter) |
+| `GET` | `/vehicles/{id}` | Retrieve a single vehicle summary by ID (`200` or `404`) |
+| `POST` | `/vehicles` | Add a new vehicle to the fleet (`201 Created`) |
+| `GET` | `/fleet/summary` | Calculate total vehicle count and combined daily rental rate |
+| `POST` | `/fleet/summary/export` | Export the current `FleetSummary` JSON report to Amazon S3 |
+
+---
+
+## Configuration (`application.properties`)
+Authentication to AWS services is handled automatically via the EC2 instance's attached IAM role (`DefaultCredentialsProvider`). No access keys or secrets are stored in this repository.
+
+```properties
+spring.application.name=fleet-api
+spring.datasource.url=jdbc:h2:mem:fleet;DB_CLOSE_DELAY=-1;NON_KEYWORDS=YEAR
+spring.jpa.hibernate.ddl-auto=create-drop
+spring.jpa.show-sql=true
+
+aws.s3.bucket-name=jcc-fleet-reports-xavier-2026
+aws.region=us-east-2
 ```
 
-Expect a line such as `OpenSSH_for_Windows_9.5p1`. If `ssh` is not recognized, tell the instructor.
+---
 
-## 3. Launch the instance (AWS console, region US West (Oregon))
-
-EC2 > Launch instance. Name it `fleet-api`. Choose the 64-bit (x86) Amazon Linux 2023 AMI, a Free tier eligible `t3.micro` or another Free tier eligible x86-compatible type, and a new RSA `.pem` key pair named `fleet-key`. Keep the default VPC and subnet settings and enable **Auto-assign public IP**. Create a security group with SSH and Custom TCP port `8080`, both from My IP. Keep the default 8 GiB disk. Wait for Running and passing status checks, then copy the Public IPv4 address.
-
-## 4. Connect and install Java 21
-
-The `Move-Item` command assumes the key is in your default Downloads folder. If it was downloaded elsewhere or under a different name, replace the first quoted path with the actual file path. If the destination already exists, ask the instructor before overwriting it.
-
-**Windows laptop (PowerShell)**
-
-```powershell
-New-Item -ItemType Directory -Force "$HOME\.ssh"
-Move-Item "$HOME\Downloads\fleet-key.pem" "$HOME\.ssh\fleet-key.pem"
-ssh -i "$HOME\.ssh\fleet-key.pem" ec2-user@<public-ip>
-```
-
-Answer `yes` to the first-connection question. The prompt becomes `[ec2-user@ip-... ~]$`.
-
-**EC2 instance (Linux Bash)**
-
+## Running Locally & Building
 ```bash
-sudo dnf install -y java-21-amazon-corretto-headless
-java -version
+# Run tests and package the executable JAR
+mvn clean verify
+
+# Start the application locally
+java -jar target/fleet-api-0.0.1-SNAPSHOT.jar
 ```
-
-Expect a first line starting `openjdk version "21.` and a line naming Corretto.
-
-## 5. Copy the JAR and run it
-
-**Windows laptop (PowerShell)**, in a second IntelliJ Terminal tab. Run `Test-Path .\target\fleet-api-0.0.1-SNAPSHOT.jar`. If it returns `False`, navigate to the project folder containing the built JAR before running `scp`.
-
-```powershell
-scp -i "$HOME\.ssh\fleet-key.pem" .\target\fleet-api-0.0.1-SNAPSHOT.jar ec2-user@<public-ip>:/home/ec2-user/
-```
-
-**EC2 instance (Linux Bash)**, in the SSH window:
-
-```bash
-ls -lh
-java -jar fleet-api-0.0.1-SNAPSHOT.jar
-```
-
-Wait for `Started FleetApiApplication in ... seconds` and `FleetSeeder: saved 4 vehicles to H2`.
-
-## 6. Check it from your laptop
-
-| Request (browser, type `http://`) | Expected |
-|---|---|
-| `http://<public-ip>:8080/vehicles/T-301` | `{"id":"T-301","brand":"Volvo","year":2020,"dailyRate":200}` |
-| `http://<public-ip>:8080/vehicles` | the four vehicles |
-| `http://<public-ip>:8080/fleet/summary` | `{"vehicleCount":4,"totalDailyRate":360}` |
-
-**Windows laptop (PowerShell)**: the 404 check prints the status line.
-
-```powershell
-curl.exe -i http://<public-ip>:8080/vehicles/X-999
-```
-
-Expect `HTTP/1.1 404` as the first line.
-
-## 7. Stop everything
-
-1. SSH window: Ctrl+C stops the app; `exit` returns to PowerShell.
-2. EC2 console: select `fleet-api`, Instance state > Stop instance. Do not terminate it; Wednesday
-   uses it. It gets a new public IP when you start it again.
-
-## If something fails
-
-- If SSH or the browser times out, check the current public IPv4 address and the security group rule for that port. Update My IP if your address changed. If **My IP** is not offered when you edit the rule, choose **Custom** and enter your current public IPv4 address followed by `/32`. You can find that address at https://checkip.amazonaws.com. Do not enter the EC2 instance's public IP as the source.
-- `Permission denied (publickey)`: use `-i` with `fleet-key.pem` and the user `ec2-user`.
-- `WARNING: UNPROTECTED PRIVATE KEY FILE!` Reset the key file's permissions and grant read access to your Windows account, then retry SSH.
-
-**Windows laptop (PowerShell)**
-
-```powershell
-icacls.exe "$HOME\.ssh\fleet-key.pem" /reset
-icacls.exe "$HOME\.ssh\fleet-key.pem" /grant:r "$($env:USERNAME):(R)"
-icacls.exe "$HOME\.ssh\fleet-key.pem" /inheritance:r
-```
-
-- If you copied `<public-ip>` literally, replace it, brackets included, with the instance's Public IPv4 address.
