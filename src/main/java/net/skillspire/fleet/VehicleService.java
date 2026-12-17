@@ -1,54 +1,35 @@
 package net.skillspire.fleet;
 
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.stereotype.Service;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import software.amazon.awssdk.core.sync.RequestBody;
-import software.amazon.awssdk.regions.Region;
-import software.amazon.awssdk.services.s3.S3Client;
-import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 
+import org.springframework.stereotype.Service;
+
+// The service HAS A VehicleRepository (Wednesday) and turns rows into VehicleSummary objects.
 @Service
 public class VehicleService {
     private final VehicleRepository repository;
-    private final S3Client s3Client;
-    private final ObjectMapper objectMapper;
-    private final String bucketName;
 
-    private static final Logger log = LoggerFactory.getLogger(FleetController.class);
-
-    public VehicleService(
-            VehicleRepository repository,
-            ObjectMapper objectMapper,
-            @Value("${aws.s3.bucket-name}") String bucketName,
-            @Value("${aws.region}") String region) {
+    public VehicleService(VehicleRepository repository) {
         this.repository = repository;
-        this.objectMapper = objectMapper;
-        this.bucketName = bucketName;
-        this.s3Client = S3Client.builder()
-                .region(Region.of(region))
-                .build();
-        log.info("VehicleService created; Spring passed in the VehicleRepository and S3Client");
+        System.out.println("VehicleService created; Spring passed in the VehicleRepository");
     }
 
     public VehicleSummary findById(String id) {
-        log.info("VehicleService.findById(" + id + ") asks the VehicleRepository");
+        System.out.println("VehicleService.findById(" + id + ") asks the VehicleRepository");
         VehicleEntity row = repository.findById(id).orElse(null);
         if (row == null) {
-            return null;
+            return null;                             // the controller turns this into a 404
         }
         return new VehicleSummary(row.getId(), row.getBrand(), row.getYear(), row.getDailyRate());
     }
 
+    // TODO 2a done. findAll() is one of the methods JpaRepository brings.
     public List<VehicleSummary> findAll() {
         return toSummaries(repository.findAll());
     }
 
+    // TODO 3a done. One small report for the whole fleet.
     public FleetSummary summary() {
         List<VehicleSummary> all = findAll();
         int totalDailyRate = 0;
@@ -58,36 +39,18 @@ public class VehicleService {
         return new FleetSummary(all.size(), totalDailyRate);
     }
 
-    public String exportSummaryToS3() {
-        try {
-            FleetSummary report = summary();
-            String json = objectMapper.writeValueAsString(report);
-            String key = "reports/fleet-summary-" + Instant.now().toEpochMilli() + ".json";
-
-            PutObjectRequest request = PutObjectRequest.builder()
-                    .bucket(bucketName)
-                    .key(key)
-                    .contentType("application/json")
-                    .build();
-
-            s3Client.putObject(request, RequestBody.fromString(json));
-            log.info("Uploaded fleet summary to s3://" + bucketName + "/" + key);
-            return key;
-        } catch (Exception e) {
-            log.error("Failed to upload fleet summary to S3", e);
-            throw new RuntimeException("Failed to upload fleet summary to S3", e);
-        }
-    }
-
+    // TODO 5b done (if ahead). Spring Data writes the query from the method name (TODO 5a).
     public List<VehicleSummary> findByBrand(String brand) {
         return toSummaries(repository.findByBrand(brand));
     }
 
+    // Wednesday's optional lab, unchanged. save() inserts the row, or replaces it if the ID exists.
     public VehicleSummary add(VehicleEntity vehicle) {
         VehicleEntity saved = repository.save(vehicle);
         return new VehicleSummary(saved.getId(), saved.getBrand(), saved.getYear(), saved.getDailyRate());
     }
 
+    // Given. Turns a list of rows into the list of VehicleSummary objects that clients see as JSON.
     private List<VehicleSummary> toSummaries(List<VehicleEntity> rows) {
         List<VehicleSummary> result = new ArrayList<>();
         for (VehicleEntity row : rows) {

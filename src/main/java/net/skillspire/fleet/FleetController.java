@@ -1,59 +1,38 @@
 package net.skillspire.fleet;
 
-import java.util.Map;
-
+import com.fasterxml.jackson.core.JsonProcessingException;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 @RestController
 @RequestMapping("/fleet")
 public class FleetController {
     private final VehicleService service;
-    private static final Logger log = LoggerFactory.getLogger(FleetController.class);
+    private final FleetReportService reports;
 
-    public FleetController(VehicleService service) {
+    public FleetController(VehicleService service, FleetReportService reports) {
         this.service = service;
+        this.reports = reports;
     }
 
     @GetMapping("/summary")
     public FleetSummary getSummary() {
-        long start = System.currentTimeMillis();
-        log.info("GET /fleet/summary -> FleetController.getSummary");
-        FleetSummary result = service.summary();
-        long elapsed = System.currentTimeMillis() - start;
-        log.info("GET /fleet/summary completed in {} ms", elapsed);
-        return result;
+        System.out.println("GET /fleet/summary -> FleetController.getSummary");
+        return service.summary();
     }
-//    Old version
-//    @PostMapping("/summary/export")
-//    public ResponseEntity<Map<String, String>> exportSummary() {
-//        System.out.println("POST /fleet/summary/export -> FleetController.exportSummary");
-//        String s3Key = service.exportSummaryToS3();
-//        return ResponseEntity.ok(Map.of(
-//                "message", "Fleet summary exported to S3",
-//                "bucket", "jcc-fleet-reports-xavier-2026",
-//                "key", s3Key
-//        ));
-//    }
-    @PostMapping("/summary/export")
-    public ResponseEntity<Map<String, String>> exportSummary() {
-        long start = System.currentTimeMillis();
-        log.info("POST /fleet/summary/export started");
 
-        String s3Key = service.exportSummaryToS3();
-
-        long elapsed = System.currentTimeMillis() - start;
-        log.info("POST /fleet/summary/export completed in {} ms", elapsed);
-
-        return ResponseEntity.ok(Map.of(
-                "message", "Fleet summary exported to S3",
-                "bucket", "jcc-fleet-reports-xavier-2026",
-                "key", s3Key
-        ));
+    @PostMapping("/export")
+    public ResponseEntity<String> exportSummary() throws JsonProcessingException {
+        System.out.println("POST /fleet/export -> FleetController.exportSummary");
+        if (!reports.isConfigured()) {
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                    .body("No report bucket set. On EC2 the service sets FLEET_REPORT_BUCKET.");
+        }
+        String location = reports.export();
+        return ResponseEntity.ok("Saved " + location);
     }
 }
