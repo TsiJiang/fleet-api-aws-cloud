@@ -1,64 +1,34 @@
-# Fleet Management API — AWS Cloud Deployment & Observability (`fleet-api-aws-cloud`)
+# Fleet Management API — AWS Cloud Deployment
 
-A cloud-native extension of the Spring Boot Fleet Management API, deployed on AWS EC2 (`us-east-2`) and instrumented for production storage, logging, monitoring, distributed tracing, and performance optimization.
+A Spring Boot REST service deployed on AWS EC2 in `us-east-2` and integrated with Amazon S3, CloudWatch, and X-Ray.
 
----
+### Key Changes From Starter Code
 
-## Project Evolution: Initial Starter vs. Cloud-Native Implementation
+- **Starter Baseline:** Local server on port `8080` with an in-memory H2 database and four seeded vehicles.
 
-### What the Initial Application Did (Week 14 Starter)
-* **Local REST API:** Provided basic CRUD and summary endpoints (`/vehicles`, `/vehicles/{id}`, `/fleet/summary`) running locally on port `8080`.
-* **In-Memory Persistence:** Seeded four sample vehicles (`Car`, `Truck`, `ElectricCar`, `ElectricScooter`) into an ephemeral H2 database on startup.
-* **Basic Console Output:** Relied on standard `System.out.println` statements for local debugging with no persistent storage, log aggregation, or telemetry.
+- **S3 Report Service:** Added `FleetReportService` with AWS SDK v2 (`2.30.0`) to serialize fleet summary totals into JSON and upload to `reports/fleet-summary.json`.
 
-### What Was Added for AWS Cloud Operations
-* **Cloud Infrastructure & IAM Security:** Provisioned an AWS EC2 instance in `us-east-2` (Ohio) secured via tightly scoped Security Group rules and an attached IAM Role (`fleet-ec2-app-role`), eliminating hardcoded AWS credentials.
-* **Amazon S3 Integration:** Added AWS SDK v2 (`s3`) and a `POST /fleet/summary/export` endpoint that serializes live fleet summary metrics into JSON and writes timestamped report objects directly to S3 (`jcc-fleet-reports-xavier-2026`).
-* **Centralized Logging & Monitoring (CloudWatch):** Replaced console prints with structured logging collected by the CloudWatch Agent, paired with CloudWatch Logs Insights queries and threshold alarms.
-* **Distributed Tracing (AWS X-Ray):** Instrumented request flows across controller, service, and external AWS SDK calls to visualize service maps and trace latency.
-* **Performance Optimization & RCA:** Profiled and resolved an intentional application bottleneck with measurable before-and-after latency metrics, alongside a CloudWatch-driven root cause analysis walkthrough.
+- **Local & EC2 Config:** Kept `fleet.report.bucket` empty in `application.properties` so IntelliJ runs locally without cloud errors. On EC2, `FLEET_REPORT_BUCKET` is injected via environment variables and authenticated through the instance IAM role (`fleet-ec2-app-role`).
 
----
+- **Export Endpoint Guardrail:** Updated the export route to `POST /fleet/export` in `FleetController`, returning HTTP `503` if no bucket is configured locally.
 
-## Tech Stack & AWS Services
-* **Backend:** Java 21, Spring Boot 3.5.7, Spring Web, Spring Data JPA, H2 Database, Jackson
-* **Cloud Compute & Storage:** AWS EC2 (`us-east-2`), Amazon S3, AWS IAM
-* **Observability & Operations:** Amazon CloudWatch (Logs, Logs Insights, Alarms), AWS X-Ray
+- **Observability:** Instrumented for CloudWatch logs, Logs Insights queries, alarms, and X-Ray tracing.
 
----
+### Endpoints
 
-## API Endpoints
+- `GET /vehicles` — List vehicles (optional `?brand=` filter)
 
-| Method | Endpoint | Description |
-| :--- | :--- | :--- |
-| `GET` | `/vehicles` | Retrieve all vehicles (supports optional `?brand=` query filter) |
-| `GET` | `/vehicles/{id}` | Retrieve a single vehicle summary by ID (`200` or `404`) |
-| `POST` | `/vehicles` | Add a new vehicle to the fleet (`201 Created`) |
-| `GET` | `/fleet/summary` | Calculate total vehicle count and combined daily rental rate |
-| `POST` | `/fleet/summary/export` | Export the current `FleetSummary` JSON report to Amazon S3 |
+- `GET /vehicles/{id}` — Fetch one vehicle by ID (`200` or `404`)
 
----
+- `POST /vehicles` — Create a vehicle (`201`)
 
-## Configuration (`application.properties`)
-Authentication to AWS services is handled automatically via the EC2 instance's attached IAM role (`DefaultCredentialsProvider`). No access keys or secrets are stored in this repository.
+- `GET /fleet/summary` — Return vehicle count and total daily rate
 
-```properties
-spring.application.name=fleet-api
-spring.datasource.url=jdbc:h2:mem:fleet;DB_CLOSE_DELAY=-1;NON_KEYWORDS=YEAR
-spring.jpa.hibernate.ddl-auto=create-drop
-spring.jpa.show-sql=true
+- `POST /fleet/export` — Upload summary JSON to S3 (`503` if unconfigured)
 
-aws.s3.bucket-name=jcc-fleet-reports-xavier-2026
-aws.region=us-east-2
-```
+### Build & Run
 
----
-
-## Running Locally & Building
 ```bash
-# Run tests and package the executable JAR
 mvn clean verify
-
-# Start the application locally
 java -jar target/fleet-api-0.0.1-SNAPSHOT.jar
 ```
